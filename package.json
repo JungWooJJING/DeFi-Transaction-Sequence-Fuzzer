@@ -1,0 +1,16 @@
+{
+  "name": "defi-transaction-sequence-fuzzer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Grammar-based transaction sequence fuzzer for DeFi smart contract invariants.",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "fuzz": "hardhat run scripts/fuzz.js",
+    "fuzz:balancer": "hardhat run scripts/fuzz-balancer-like.js"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "6.1.0",
+    "hardhat": "2.28.6"
+  }
+}

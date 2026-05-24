@@ -1,0 +1,7 @@
+node_modules/
+artifacts/
+cache/
+coverage/
+reports/finding-latest.json
+reports/balancer-like-finding-latest.json
+.env
