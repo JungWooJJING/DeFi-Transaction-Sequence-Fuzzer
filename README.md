@@ -170,13 +170,3 @@ You can change fuzzing parameters with environment variables:
 ```bash
 ROUNDS=100 STEPS=12 SEED=2026 npm run fuzz:balancer
 ```
-
-## Presentation Summary
-
-Use this phrasing for the project:
-
-> This project does not fully reproduce the real Balancer exploit. Instead, it
-> implements a reduced Balancer-like model based on the public incident pattern:
-> repeated batch swaps, rounding/precision mismatch, internal balance inflation,
-> and withdrawal. A custom transaction sequence fuzzer then detects the
-> invariant violation and the profitable sequence.
