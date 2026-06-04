@@ -11,6 +11,8 @@
     "fuzz:master": "node scripts/fuzz-master.js",
     "reproduce": "node scripts/reproduce.js",
     "report": "node scripts/report.js",
+    "dashboard": "node scripts/dashboard.js",
+    "evidence": "node scripts/project-evidence.js",
     "one-day": "hardhat run scripts/one-day-replay.js"
   },
   "devDependencies": {

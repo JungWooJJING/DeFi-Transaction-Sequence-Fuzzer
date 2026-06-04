@@ -1,0 +1,65 @@
+{
+  "name": "Cream Finance one-day replay (Oct 2021)",
+  "description": "Replays the Cream Finance flash-loan / oracle-manipulation exploit on an Ethereum mainnet fork before block 13499798. Invariants are exploit signatures: PASS means the drain reproduced. Thresholds are calibrated from the observed on-chain replay.",
+  "network": {
+    "rpcUrlEnv": "MAINNET_RPC_URL",
+    "forkBlockNumber": 13499797,
+    "maxFeePerGas": "500000000000"
+  },
+  "actors": {
+    "attacker": "0x24354D31bC9D90F62FE5f2454709C32049cf866b",
+    "exploitContract": "0x961D2B694D9097f35cfFfa363eF98823928a330d",
+    "decoy": "0x00000000000000000000000000000000DeaDBeef"
+  },
+  "tokens": {
+    "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  },
+  "funding": [
+    { "address": "$attacker", "eth": "10" },
+    { "address": "$decoy", "eth": "10" }
+  ],
+  "trackedBalances": [
+    {
+      "id": "exploitUsdc",
+      "label": "exploit contract USDC",
+      "token": "$usdc",
+      "holder": "$exploitContract"
+    },
+    {
+      "id": "attackerEth",
+      "label": "attacker ETH",
+      "native": true,
+      "holder": "$attacker"
+    }
+  ],
+  "transactions": [
+    {
+      "label": "Cream exploit tx",
+      "txHash": "0x0fe2542079644e107cbf13690eb9c2c65963ccb79089ff96bfaf8dced2331c92"
+    }
+  ],
+  "invariants": [
+    {
+      "label": "exploit contract drains at least 1.6M USDC",
+      "type": "balanceDeltaGte",
+      "balance": "exploitUsdc",
+      "min": "1600000000000"
+    },
+    {
+      "label": "attacker nets at least 2500 ETH",
+      "type": "balanceDeltaGte",
+      "balance": "attackerEth",
+      "min": "2500000000000000000000"
+    }
+  ],
+  "fuzz": {
+    "enabled": false,
+    "objective": "exploitUsdc",
+    "keyInvariants": ["exploit contract drains at least 1.6M USDC"],
+    "minimize": true,
+    "note": "Single opaque attacker-contract tx, so only step-level mutation applies. The actor-swap probe replays from a different EOA to test whether the drain is bound to the original sender.",
+    "mutations": [
+      { "operator": "setField", "txIndex": 0, "field": "from", "values": ["$decoy"] }
+    ]
+  }
+}

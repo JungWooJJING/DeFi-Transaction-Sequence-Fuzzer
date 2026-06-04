@@ -37,6 +37,13 @@ scripts/
   fuzz-batch-worker.js          Batched worker runner used by fuzz-master
   reproduce.js                  Generates regression tests from findings
   report.js                     Generates a static HTML report from master output
+  dashboard.js                  Local dashboard server for fuzz runs and logs
+  project-evidence.js           Aggregates fuzzing and one-day replay evidence
+
+dashboard/
+  index.html                    Browser UI for configuring and running fuzzing
+  app.js                        Dashboard client logic
+  styles.css                    Dashboard styles
 
 test/
   amm.basic.test.js             AMM invariant tests
@@ -239,6 +246,52 @@ To render another master report:
 npm run report -- reports/master-worker-latest.json --out reports/custom-report.html
 ```
 
+## Interactive Dashboard
+
+The dashboard runs a local Node server. Use it when you want to configure
+master/worker fuzzing from the browser, start or stop a run, watch live logs,
+and view the latest ranked findings without leaving the page.
+
+```bash
+npm run dashboard
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8765
+```
+
+To use another port:
+
+```bash
+PORT=8766 npm run dashboard
+```
+
+## Evidence Report
+
+For project evaluation or presentation, aggregate the latest master/worker fuzz
+report and latest real one-day replay report into a single Markdown evidence
+artifact.
+
+```bash
+npm run evidence
+```
+
+The generated report is written to:
+
+```text
+reports/project-evidence.md
+```
+
+Recommended evidence refresh:
+
+```bash
+TRACE_COVERAGE=1 USE_CORPUS=1 TOP_FINDINGS=5 TARGET=all WORKERS=2 RUNS=1 npm run fuzz:master
+MAINNET_RPC_URL=https://eth.drpc.org CASE=one-day-cases/euler-dai-2023.json npm run one-day
+npm run evidence
+```
+
 ## Corpus Save and Reuse
 
 By default, new findings save their minimized sequence into the corpus. The AMM
@@ -334,25 +387,116 @@ The runner performs an archive-state preflight before forking, prints tracked
 token balances in human-readable units, and saves a reproducible JSON artifact
 under `reports/one-day-<case-name>-latest.json`.
 
+### Measured cases
+
+The bundled cases were replayed on a mainnet fork (public archive RPC
+`https://eth.drpc.org`). Invariant thresholds are calibrated from the observed
+on-chain replay, so a `PASS` means the historical exploit reproduced on real
+state at the historical block:
+
+| case | fork block | reproduced | observed signature |
+| --- | --- | --- | --- |
+| `euler-dai-2023.json` | 16817995 | ✅ PASS | exploit contract `+8,877,507 DAI`; Aave premium `+27,000 DAI` |
+| `cream-2021.json` | 13499797 | ✅ PASS | exploit contract `+1,690,399 USDC`; attacker `+2,758 ETH` |
+
+Cases that hit honest, documented limits (not forced):
+
+| case | blocker |
+| --- | --- |
+| Beanstalk 2022 | exploit is a **contract-creation tx** (`to == null`); the runner replays calls, not deployments |
+| bZx #1 2020 (block 9,484,688) | free RPC tier times out serving archive state that old; needs a paid/local archive node |
+| Harvest 2020 | pre-London block (needs an earlier `hardfork`) **and** the attack is a ~17-tx loop, so no single tx captures the full drain |
+
+The actor-swap fuzz probe (`from = decoy`) on both reproduced cases returns
+`REVERTED`, confirming each exploit is bound to its original sender.
+
 Each transaction can be supplied as raw calldata (`to`, `from`, `value`, `data`),
 as an ABI call (`abi`, `function`, `args`), or as a known historical transaction
 hash (`txHash`) that the runner fetches from the archive RPC and resends on the
 fork.
+
+### Observables and invariants
+
+Invariants in a one-day case are written as **exploit signatures**: a `PASS`
+means the anomalous/exploit condition was reproduced (attacker profited,
+protocol drained, pool de-pegged, vault insolvent). A variant that flips an
+invariant to `FAIL` is therefore a mutation that *breaks* the exploit — that
+boundary is the sensitivity signal the fuzzer reports.
+
+Two kinds of observable can be sampled before/after the replay:
+
+- `trackedBalances[]`: ERC20 (`token` + `holder`) or `native` balances.
+- `trackedValues[]`: the return of any view function (`target`, `abi`,
+  `function`, `args`, optional `outputIndex`) — `totalAssets`, `totalSupply`,
+  `exchangeRateStored`, `getReserves`, bad-debt accounting, etc.
+
+Invariant types:
+
+| type | fields | fires when |
+| --- | --- | --- |
+| `balanceDeltaGte` / `balanceDeltaLte` | `balance`, `min`/`max` | observable delta crosses a bound (attacker profit, protocol drain) |
+| `balanceGte` / `balanceLte` | `balance`, `min`/`max` | absolute level crosses a bound |
+| `compareValues` | `left`, `right`, `op` (`<` `<=` `>` `>=`) | two observables compare a certain way after replay (insolvency `totalAssets < totalSupply`, `debt > collateral`, reserve/accounting mismatch) |
+| `ratioChangePctGte` | `value`, `minPct` | an observable moves by ≥ `minPct`% (exchange-rate / pool-price / shares-per-asset spike) |
+
+### Mutation fuzzing and minimization
+
+```bash
+FUZZ=1 MAINNET_RPC_URL=https://your-archive-rpc CASE=one-day-cases/my-case.json npm run one-day
+```
+
+The fuzzer reads `fuzz.mutations[]` and generates bounded variant sequences
+(capped by `fuzz.maxVariants`). Each variant runs on a fresh fork snapshot, and
+the result is recorded as `REPRODUCES`, `BROKEN`, or `REVERTED`. Mutation
+operators:
+
+- `scaleArg` — multiply a numeric arg by rational `factors` (e.g. `0.5`, `2`,
+  `10`) using integer math (no precision loss on 18-decimal amounts).
+- `setArg` — set an arg to explicit `values` (supports `$ref` resolution).
+- `setField` — change a step's `from` / `to` / `value` (actor / receiver swap).
+- `arrayLength` — truncate or extend an array arg.
+- `dropStep` — remove one step at a time.
+- `shuffleSteps` — bounded adjacent reorderings.
+
+After the sweep, the runner **minimizes** the sequence (delta-debugging-lite):
+it greedily drops steps while the target invariant still reproduces, yielding
+the smallest sufficient sub-sequence. Set `fuzz.objective` (an observable id) to
+rank the strongest reproducing variant, and `fuzz.minimizeTarget` /
+`fuzz.keyInvariants` to choose which invariant must hold. A structured artifact
+is saved to `reports/one-day-<case-name>-fuzz-latest.json`.
 
 Optional case fields:
 
 - `network.archiveCheckAddress`: address used for the archive RPC preflight
 - `network.maxFeePerGas` / `network.maxPriorityFeePerGas`: replay gas fee
   overrides for local fork execution
-- `trackedBalances[].symbol` / `trackedBalances[].decimals`: display overrides
-  when token metadata is unavailable
-
-To fuzz around ABI-encoded replay arguments configured in the case file:
-
-```bash
-FUZZ=1 MAINNET_RPC_URL=https://your-archive-rpc CASE=one-day-cases/my-case.json npm run one-day
-```
+- `trackedBalances[].symbol` / `trackedBalances[].decimals` and
+  `trackedValues[].symbol` / `decimals`: display overrides
 
 This mode requires an archive RPC endpoint and the historical block immediately
-before the known exploit. It is intended for replaying and mutating known
-exploit sequences, not for running arbitrary untrusted Solidity code.
+before the known exploit. It replays and mutates known exploit sequences; it
+does not run arbitrary untrusted Solidity.
+
+### Scope and honest limitations
+
+This is **not a zero-day discovery tool**. Its demonstrated value is:
+
+1. **Discrimination** — under fuzzing the harness distinguishes vulnerable from
+   safe/patched implementations (see the synthetic `VERIFY_SAFE=1` runs).
+2. **Grounding** — the same declarative invariant language reproduces real
+   mainnet incidents on a historical fork.
+3. **Exploration** — around a reproduced exploit it sweeps the input
+   neighborhood (scale/actor/array/order) and minimizes the sequence to its
+   essential steps, so the claim is "we explored the exploit's input space,"
+   not merely "we pressed replay."
+
+Known limits, stated plainly:
+
+- **Archive RPC is unavoidable** — historical state is required; the preflight
+  checks for it and fails with a clear message otherwise.
+- **Opaque attacker contracts cannot be arg-fuzzed** — a single exploit `txHash`
+  that calls an unverified attacker contract has no decodable ABI, so only
+  step-level mutations (`setField`/`dropStep`/`shuffleSteps`) apply. Full
+  arg/array/scale fuzzing requires expressing the case as structured
+  `abi/function/args` steps against known protocol contracts (see
+  `one-day-cases/template.json`).

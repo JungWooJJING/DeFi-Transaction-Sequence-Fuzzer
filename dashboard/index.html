@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuzz Dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">DeFi sequence fuzzer</p>
+      <h1>Fuzz Dashboard</h1>
+    </div>
+    <div class="status-strip">
+      <span id="run-status" class="status idle">idle</span>
+      <span id="report-file" class="path-label">reports/master-worker-latest.json</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="panel controls" aria-labelledby="controls-title">
+      <div class="panel-head">
+        <h2 id="controls-title">Run Config</h2>
+      </div>
+
+      <form id="fuzz-form">
+        <label>
+          <span>Target</span>
+          <select id="target" name="target">
+            <option value="all">all</option>
+            <option value="amm">amm</option>
+            <option value="balancer">balancer</option>
+          </select>
+        </label>
+
+        <div class="field-row">
+          <label>
+            <span>Workers</span>
+            <input id="workers" name="workers" type="number" min="1" max="16" value="2">
+          </label>
+          <label>
+            <span>Runs / target</span>
+            <input id="runs" name="runs" type="number" min="1" max="100000" value="1">
+          </label>
+        </div>
+
+        <div class="field-row">
+          <label>
+            <span>Start seed</span>
+            <input id="startSeed" name="startSeed" type="number" min="1" value="1337">
+          </label>
+          <label>
+            <span>Top findings</span>
+            <input id="topFindings" name="topFindings" type="number" min="0" max="1000" value="10">
+          </label>
+        </div>
+
+        <div class="field-row">
+          <label>
+            <span>Rounds</span>
+            <input id="rounds" name="rounds" type="number" min="1" placeholder="default">
+          </label>
+          <label>
+            <span>Steps</span>
+            <input id="steps" name="steps" type="number" min="1" placeholder="default">
+          </label>
+        </div>
+
+        <div class="toggles">
+          <label><input id="useCorpus" name="useCorpus" type="checkbox" checked> <span>Use corpus</span></label>
+          <label><input id="saveCorpus" name="saveCorpus" type="checkbox" checked> <span>Save corpus</span></label>
+          <label><input id="verifySafe" name="verifySafe" type="checkbox"> <span>Verify Safe</span></label>
+          <label><input id="traceCoverage" name="traceCoverage" type="checkbox"> <span>Trace coverage</span></label>
+          <label><input id="traceCoverageDetail" name="traceCoverageDetail" type="checkbox"> <span>Full trace detail</span></label>
+        </div>
+
+        <div class="actions">
+          <button id="run-button" class="primary" type="submit">Run fuzzing</button>
+          <button id="stop-button" class="danger" type="button" disabled>Stop</button>
+          <button id="refresh-button" type="button">Refresh report</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="results">
+      <section class="stat-grid" aria-label="summary">
+        <article><span>Jobs</span><strong id="stat-jobs">-</strong></article>
+        <article><span>Findings</span><strong id="stat-findings">-</strong></article>
+        <article><span>Unique</span><strong id="stat-unique">-</strong></article>
+        <article><span>Duplicates</span><strong id="stat-duplicates">-</strong></article>
+        <article><span>Failed</span><strong id="stat-failed">-</strong></article>
+      </section>
+
+      <section class="panel" aria-labelledby="findings-title">
+        <div class="panel-head">
+          <h2 id="findings-title">Top Findings</h2>
+          <span id="generated-at" class="muted">no report loaded</span>
+        </div>
+        <div id="findings-list" class="stack empty">No findings loaded.</div>
+      </section>
+
+      <section class="panel" aria-labelledby="jobs-title">
+        <div class="panel-head">
+          <h2 id="jobs-title">Job Results</h2>
+          <span id="job-count" class="muted">0 jobs</span>
+        </div>
+        <div id="jobs-list" class="stack empty">No job results loaded.</div>
+      </section>
+    </section>
+
+    <aside class="panel log-panel" aria-labelledby="logs-title">
+      <div class="panel-head">
+        <h2 id="logs-title">Live Logs</h2>
+        <button id="clear-logs" type="button">Clear</button>
+      </div>
+      <pre id="log-output" class="terminal"></pre>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 {
   "name": "template-do-not-run",
-  "description": "Copy this file and fill in a known exploit's historical block, actors, contracts, ABI calls or raw calldata, tracked balances, and invariants.",
+  "description": "Copy this file and fill in a known exploit. Invariants are written as exploit SIGNATURES: a PASS means the anomalous/exploit condition reproduced. See README 'One-day replay' for the full schema.",
   "network": {
     "rpcUrlEnv": "MAINNET_RPC_URL",
     "forkBlockNumber": 12345678,
@@ -9,79 +9,124 @@
     "maxPriorityFeePerGas": "0"
   },
   "actors": {
-    "attacker": "0x000000000000000000000000000000000000dEaD"
+    "attacker": "0x000000000000000000000000000000000000dEaD",
+    "decoy": "0x00000000000000000000000000000000DeaDBeef"
   },
   "contracts": {
-    "target": "0x0000000000000000000000000000000000000000"
+    "target": "0x0000000000000000000000000000000000000000",
+    "vault": "0x0000000000000000000000000000000000000000"
   },
   "tokens": {
     "profitToken": "0x0000000000000000000000000000000000000000"
   },
   "funding": [
-    {
-      "address": "$attacker",
-      "eth": "10"
-    }
+    { "address": "$attacker", "eth": "10" }
   ],
   "trackedBalances": [
     {
-      "id": "attackerProfitToken",
+      "id": "attackerProfit",
       "label": "attacker profit token",
       "token": "$profitToken",
-      "holder": "$attacker",
-      "symbol": "TOKEN",
+      "holder": "$attacker"
+    },
+    {
+      "id": "vaultProfit",
+      "label": "vault profit token",
+      "token": "$profitToken",
+      "holder": "$vault"
+    }
+  ],
+  "trackedValues": [
+    {
+      "id": "totalAssets",
+      "label": "vault total assets",
+      "target": "$vault",
+      "abi": ["function totalAssets() view returns (uint256)"],
+      "function": "totalAssets",
+      "symbol": "ASSET",
       "decimals": 18
     },
     {
-      "id": "targetProfitToken",
-      "label": "target profit token",
-      "token": "$profitToken",
-      "holder": "$target"
+      "id": "totalSupply",
+      "label": "vault share supply",
+      "target": "$vault",
+      "abi": ["function totalSupply() view returns (uint256)"],
+      "function": "totalSupply",
+      "symbol": "SHARE",
+      "decimals": 18
+    },
+    {
+      "id": "poolPrice",
+      "label": "pool spot price",
+      "target": "$vault",
+      "abi": ["function getReserves() view returns (uint112,uint112,uint32)"],
+      "function": "getReserves",
+      "outputIndex": 0,
+      "symbol": "RESERVE0",
+      "decimals": 18
     }
   ],
   "transactions": [
     {
-      "label": "known exploit step or setup call",
+      "label": "flash loan + manipulate",
       "from": "$attacker",
       "to": "$target",
       "value": "0",
-      "abi": [
-        "function replaceWithRealFunction(uint256 amount)"
-      ],
-      "function": "replaceWithRealFunction",
-      "args": [
-        "1000000000000000000"
-      ]
+      "abi": ["function flashLoan(uint256 amount)"],
+      "function": "flashLoan",
+      "args": ["1000000000000000000"]
+    },
+    {
+      "label": "drain on inflated price",
+      "from": "$attacker",
+      "to": "$vault",
+      "value": "0",
+      "abi": ["function batchRedeem(uint256[] shares, address to)"],
+      "function": "batchRedeem",
+      "args": [["500000000000000000", "250000000000000000"], "$attacker"]
     }
   ],
   "invariants": [
     {
       "label": "attacker gained profit token",
       "type": "balanceDeltaGte",
-      "balance": "attackerProfitToken",
+      "balance": "attackerProfit",
       "min": "1"
     },
     {
-      "label": "target lost profit token",
+      "label": "vault lost profit token",
       "type": "balanceDeltaLte",
-      "balance": "targetProfitToken",
+      "balance": "vaultProfit",
       "max": "-1"
+    },
+    {
+      "label": "vault becomes insolvent (assets < shares)",
+      "type": "compareValues",
+      "left": "totalAssets",
+      "right": "totalSupply",
+      "op": "<"
+    },
+    {
+      "label": "pool price moved more than 30%",
+      "type": "ratioChangePctGte",
+      "value": "poolPrice",
+      "minPct": "30"
     }
   ],
   "fuzz": {
     "enabled": false,
+    "objective": "attackerProfit",
+    "keyInvariants": ["attacker gained profit token"],
+    "minimize": true,
+    "minimizeTarget": "attacker gained profit token",
+    "maxVariants": 200,
     "mutations": [
-      {
-        "txIndex": 0,
-        "argPath": [
-          0
-        ],
-        "values": [
-          "500000000000000000",
-          "1000000000000000000",
-          "2000000000000000000"
-        ]
-      }
+      { "operator": "scaleArg", "txIndex": 0, "argPath": [0], "factors": [0.5, 2, 10] },
+      { "operator": "setArg", "txIndex": 1, "argPath": [1], "values": ["$attacker", "$decoy"] },
+      { "operator": "setField", "txIndex": 1, "field": "from", "values": ["$decoy"] },
+      { "operator": "arrayLength", "txIndex": 1, "argPath": [0], "lengths": [1, 3] },
+      { "operator": "dropStep" },
+      { "operator": "shuffleSteps" }
     ]
   }
 }

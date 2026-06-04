@@ -1,12 +1,13 @@
 {
   "name": "Euler Finance DAI one-day replay",
-  "description": "Replays the known Euler Finance DAI exploit transaction on an Ethereum mainnet fork before block 16817996.",
+  "description": "Replays the known Euler Finance DAI exploit transaction on an Ethereum mainnet fork before block 16817996. Invariants are written as exploit signatures: PASS means the drain reproduced.",
   "network": {
     "rpcUrlEnv": "MAINNET_RPC_URL",
     "forkBlockNumber": 16817995
   },
   "actors": {
-    "exploiter": "0x5F259D0b76665c337c6104145894F4D1D2758B8c"
+    "exploiter": "0x5F259D0b76665c337c6104145894F4D1D2758B8c",
+    "decoy": "0x00000000000000000000000000000000DeaDBeef"
   },
   "contracts": {
     "exploitContract": "0xeBC29199C817Dc47BA12E3F86102564D640CBf99",
@@ -16,10 +17,8 @@
     "dai": "0x6B175474E89094C44Da98b954EedeAC495271d0F"
   },
   "funding": [
-    {
-      "address": "$exploiter",
-      "eth": "10"
-    }
+    { "address": "$exploiter", "eth": "10" },
+    { "address": "$decoy", "eth": "10" }
   ],
   "trackedBalances": [
     {
@@ -33,6 +32,17 @@
       "label": "Aave aDAI contract DAI",
       "token": "$dai",
       "holder": "$aaveADai"
+    }
+  ],
+  "trackedValues": [
+    {
+      "id": "daiTotalSupply",
+      "label": "DAI total supply",
+      "target": "$dai",
+      "abi": ["function totalSupply() view returns (uint256)"],
+      "function": "totalSupply",
+      "symbol": "DAI",
+      "decimals": 18
     }
   ],
   "transactions": [
@@ -57,6 +67,17 @@
   ],
   "fuzz": {
     "enabled": false,
-    "mutations": []
+    "objective": "exploitContractDai",
+    "keyInvariants": ["exploit contract receives at least 8.8M DAI net"],
+    "minimize": true,
+    "note": "This case is a single opaque attacker-contract tx, so argument fuzzing is not possible (no decodable ABI). The one meaningful probe is an actor swap: replaying from a different EOA tests whether the exploit is bound to the original sender. For full arg/array/scale/shuffle/minimize fuzzing, express a case as structured abi/function/args steps (see template.json).",
+    "mutations": [
+      {
+        "operator": "setField",
+        "txIndex": 0,
+        "field": "from",
+        "values": ["$decoy"]
+      }
+    ]
   }
 }
