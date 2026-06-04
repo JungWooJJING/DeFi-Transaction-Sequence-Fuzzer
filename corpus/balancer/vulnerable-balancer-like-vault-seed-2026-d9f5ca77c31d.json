@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "savedAt": "2026-06-04T05:26:06.441Z",
+  "kind": "balancer",
+  "target": "VulnerableBalancerLikeVault",
+  "seed": 2026,
+  "round": 1,
+  "risk": "HIGH",
+  "summary": "Vault internal accounting created withdrawable claims that exceeded actual token balances.",
+  "steps": [
+    "B->A(3)"
+  ],
+  "violations": [
+    "accounted TokenA claims exceed actual vault balance"
+  ],
+  "minimizedLength": 1,
+  "traceCoverage": {
+    "enabled": false
+  },
+  "source": "balancer-like-fuzzer"
+}

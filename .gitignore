@@ -4,4 +4,7 @@ cache/
 coverage/
 reports/finding-latest.json
 reports/balancer-like-finding-latest.json
+reports/master-worker-*.json
+reports/index.html
+reports/one-day-*-latest.json
 .env

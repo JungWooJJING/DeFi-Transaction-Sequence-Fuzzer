@@ -1,0 +1,87 @@
+{
+  "name": "template-do-not-run",
+  "description": "Copy this file and fill in a known exploit's historical block, actors, contracts, ABI calls or raw calldata, tracked balances, and invariants.",
+  "network": {
+    "rpcUrlEnv": "MAINNET_RPC_URL",
+    "forkBlockNumber": 12345678,
+    "archiveCheckAddress": "$attacker",
+    "maxFeePerGas": "100000000000",
+    "maxPriorityFeePerGas": "0"
+  },
+  "actors": {
+    "attacker": "0x000000000000000000000000000000000000dEaD"
+  },
+  "contracts": {
+    "target": "0x0000000000000000000000000000000000000000"
+  },
+  "tokens": {
+    "profitToken": "0x0000000000000000000000000000000000000000"
+  },
+  "funding": [
+    {
+      "address": "$attacker",
+      "eth": "10"
+    }
+  ],
+  "trackedBalances": [
+    {
+      "id": "attackerProfitToken",
+      "label": "attacker profit token",
+      "token": "$profitToken",
+      "holder": "$attacker",
+      "symbol": "TOKEN",
+      "decimals": 18
+    },
+    {
+      "id": "targetProfitToken",
+      "label": "target profit token",
+      "token": "$profitToken",
+      "holder": "$target"
+    }
+  ],
+  "transactions": [
+    {
+      "label": "known exploit step or setup call",
+      "from": "$attacker",
+      "to": "$target",
+      "value": "0",
+      "abi": [
+        "function replaceWithRealFunction(uint256 amount)"
+      ],
+      "function": "replaceWithRealFunction",
+      "args": [
+        "1000000000000000000"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "label": "attacker gained profit token",
+      "type": "balanceDeltaGte",
+      "balance": "attackerProfitToken",
+      "min": "1"
+    },
+    {
+      "label": "target lost profit token",
+      "type": "balanceDeltaLte",
+      "balance": "targetProfitToken",
+      "max": "-1"
+    }
+  ],
+  "fuzz": {
+    "enabled": false,
+    "mutations": [
+      {
+        "txIndex": 0,
+        "argPath": [
+          0
+        ],
+        "values": [
+          "500000000000000000",
+          "1000000000000000000",
+          "2000000000000000000"
+        ]
+      }
+    ]
+  }
+}

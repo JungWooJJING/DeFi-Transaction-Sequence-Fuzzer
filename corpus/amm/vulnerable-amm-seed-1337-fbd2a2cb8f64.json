@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "savedAt": "2026-06-04T05:25:05.423Z",
+  "kind": "amm",
+  "target": "VulnerableAMM",
+  "seed": 1337,
+  "round": 1,
+  "risk": "HIGH",
+  "summary": "AMM internal accounting diverged from actual token balances after a generated transaction sequence.",
+  "sequence": [
+    "swapAForB(97)",
+    "swapAForB(4096)"
+  ],
+  "violations": [
+    "internal reserveA != actual tokenA balance",
+    "reserveA * reserveB decreased after swap"
+  ],
+  "minimizedLength": 2,
+  "traceCoverage": {
+    "enabled": false
+  },
+  "source": "amm-fuzzer"
+}

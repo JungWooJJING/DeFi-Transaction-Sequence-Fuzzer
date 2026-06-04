@@ -7,7 +7,11 @@
     "compile": "hardhat compile",
     "test": "hardhat test",
     "fuzz": "hardhat run scripts/fuzz.js",
-    "fuzz:balancer": "hardhat run scripts/fuzz-balancer-like.js"
+    "fuzz:balancer": "hardhat run scripts/fuzz-balancer-like.js",
+    "fuzz:master": "node scripts/fuzz-master.js",
+    "reproduce": "node scripts/reproduce.js",
+    "report": "node scripts/report.js",
+    "one-day": "hardhat run scripts/one-day-replay.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "6.1.0",
