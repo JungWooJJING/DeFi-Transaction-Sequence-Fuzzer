@@ -1,0 +1,51 @@
+{
+  "name": "Beanstalk Farms one-day replay (Apr 2022)",
+  "description": "Replays the Beanstalk governance/flash-loan exploit transaction on an Ethereum mainnet fork before block 14602790. The source transaction is a contract-creation transaction whose constructor executes the exploit.",
+  "network": {
+    "rpcUrlEnv": "MAINNET_RPC_URL",
+    "forkBlockNumber": 14602789
+  },
+  "actors": {
+    "attacker": "0x1c5dcdd006ea78a7e4783f9e6021c32935a10fb4",
+    "decoy": "0x00000000000000000000000000000000DeaDBeef"
+  },
+  "funding": [
+    { "address": "$attacker", "eth": "10" },
+    { "address": "$decoy", "eth": "10" }
+  ],
+  "trackedBalances": [
+    {
+      "id": "attackerEth",
+      "label": "attacker ETH",
+      "native": true,
+      "holder": "$attacker"
+    }
+  ],
+  "transactions": [
+    {
+      "label": "Beanstalk CREATE2 setup tx",
+      "txHash": "0x677660ce489935b94bf5ac32c494669a71ee76913ffabe623e82a7de8226b460"
+    },
+    {
+      "label": "Beanstalk exploit contract creation tx",
+      "txHash": "0xcd314668aaa9bbfebaf1a0bd2b6553d01dd58899c508d4729fa7311dc5d33ad7"
+    }
+  ],
+  "invariants": [
+    {
+      "label": "attacker receives at least 24000 ETH net",
+      "type": "balanceDeltaGte",
+      "balance": "attackerEth",
+      "min": "24000000000000000000000"
+    }
+  ],
+  "fuzz": {
+    "enabled": false,
+    "objective": "attackerEth",
+    "keyInvariants": ["attacker receives at least 24000 ETH net"],
+    "minimize": true,
+    "mutations": [
+      { "operator": "setField", "txIndex": 0, "field": "from", "values": ["$decoy"] }
+    ]
+  }
+}

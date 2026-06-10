@@ -9,7 +9,7 @@ const DEFAULT_OUTPUT = path.join(REPORT_DIR, "project-evidence.md");
 function parseArgs(argv) {
   const args = [...argv];
   let masterReport = process.env.MASTER_REPORT_FILE || DEFAULT_MASTER_REPORT;
-  let oneDayReport = process.env.ONE_DAY_REPORT_FILE || latestOneDayReport();
+  let oneDayReports = process.env.ONE_DAY_REPORT_FILE ? [process.env.ONE_DAY_REPORT_FILE] : latestOneDayReports();
   let output = process.env.EVIDENCE_REPORT_FILE || DEFAULT_OUTPUT;
 
   while (args.length > 0) {
@@ -17,7 +17,7 @@ function parseArgs(argv) {
     if (arg === "--master") {
       masterReport = requireArg(args.shift(), "--master");
     } else if (arg === "--one-day") {
-      oneDayReport = requireArg(args.shift(), "--one-day");
+      oneDayReports = [requireArg(args.shift(), "--one-day")];
     } else if (arg === "--out") {
       output = requireArg(args.shift(), "--out");
     } else {
@@ -27,7 +27,7 @@ function parseArgs(argv) {
 
   return {
     masterReport: path.resolve(PROJECT_ROOT, masterReport),
-    oneDayReport: oneDayReport ? path.resolve(PROJECT_ROOT, oneDayReport) : null,
+    oneDayReports: oneDayReports.map((report) => path.resolve(PROJECT_ROOT, report)),
     output: path.resolve(PROJECT_ROOT, output)
   };
 }
@@ -39,15 +39,16 @@ function requireArg(value, flag) {
   return value;
 }
 
-function latestOneDayReport() {
+function latestOneDayReports() {
   if (!fs.existsSync(REPORT_DIR)) {
-    return null;
+    return [];
   }
   const candidates = fs.readdirSync(REPORT_DIR)
     .filter((name) => /^one-day-.*-latest\.json$/.test(name))
+    .filter((name) => !name.endsWith("-fuzz-latest.json"))
     .map((name) => path.join(REPORT_DIR, name))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-  return candidates[0] || null;
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+  return candidates;
 }
 
 function readJsonIfExists(filePath) {
@@ -120,6 +121,15 @@ function invariantSummary(oneDay) {
   return `${passing}/${oneDay.invariants.length}`;
 }
 
+function invariantTotals(oneDays) {
+  const invariants = oneDays.flatMap((oneDay) => oneDay.invariants || []);
+  if (invariants.length === 0) {
+    return "0/0";
+  }
+  const passing = invariants.filter((invariant) => invariant.ok).length;
+  return `${passing}/${invariants.length}`;
+}
+
 function topFindingRows(master) {
   return (master?.ranking?.topFindings || []).map((finding, index) => [
     index + 1,
@@ -168,6 +178,8 @@ function txRows(oneDay) {
   return (oneDay?.transactions || []).map((tx) => [
     tx.index,
     tx.hash,
+    tx.to || "-",
+    tx.createdContract || "-",
     tx.gasUsed
   ]);
 }
@@ -177,19 +189,62 @@ function sourceTxRows(oneDay) {
     tx.label || "-",
     tx.txHash || "-",
     tx.from || "-",
-    tx.to || "-"
+    tx.to || "-",
+    tx.createdContract || "-"
   ]);
 }
 
-function oneDayClaim(oneDay) {
-  if (!oneDay) {
+function keyBalanceDelta(oneDay) {
+  const balances = oneDay?.balances || [];
+  const invariantIds = new Set((oneDay?.invariants || []).map((invariant) => invariant.observableId).filter(Boolean));
+  const byInvariantId = balances.find((balance) => invariantIds.has(balance.id));
+  if (byInvariantId) {
+    return `${byInvariantId.label || byInvariantId.id}: ${byInvariantId.delta}`;
+  }
+  const invariantText = (oneDay?.invariants || [])
+    .map((invariant) => `${invariant.label || ""} ${invariant.observed || ""} ${invariant.expected || ""}`)
+    .join(" ")
+    .toLowerCase();
+  const byInvariantText = balances.find((balance) => {
+    const symbol = String(balance.symbol || "").toLowerCase();
+    const label = String(balance.label || "").toLowerCase();
+    return (symbol && invariantText.includes(symbol)) || (label && invariantText.includes(label));
+  });
+  if (byInvariantText) {
+    return `${byInvariantText.label || byInvariantText.id}: ${byInvariantText.delta}`;
+  }
+  const nonZero = balances.find((balance) => {
+    if (balance.deltaRaw !== undefined) {
+      return BigInt(balance.deltaRaw) !== 0n;
+    }
+    return balance.delta && !String(balance.delta).startsWith("0 ");
+  });
+  const picked = nonZero || balances[0];
+  if (!picked) {
+    return "-";
+  }
+  return `${picked.label || picked.id}: ${picked.delta}`;
+}
+
+function oneDaySummaryRows(oneDays, files) {
+  return oneDays.map((oneDay, index) => [
+    oneDay.case?.name || "-",
+    oneDay.case?.forkBlockNumber || "-",
+    (oneDay.sourceTransactions || []).map((tx) => tx.txHash).filter(Boolean).join("<br>") || "-",
+    invariantSummary(oneDay),
+    keyBalanceDelta(oneDay),
+    relativePath(files.oneDayReports[index])
+  ]);
+}
+
+function oneDayClaim(oneDays) {
+  if (!oneDays.length) {
     return "No one-day replay report was found.";
   }
-  const exploitBalance = oneDay.balances?.[0];
+  const caseNames = oneDays.map((oneDay) => oneDay.case?.name || "unknown case").join(", ");
   return [
-    `${oneDay.case?.name || "One-day replay"} was replayed on an Ethereum mainnet fork at block ${oneDay.case?.forkBlockNumber}.`,
-    exploitBalance ? `The tracked exploit balance changed by ${exploitBalance.delta}.` : null,
-    `Invariant checks passed: ${invariantSummary(oneDay)}.`
+    `${oneDays.length} historical exploit case(s) were replayed on Ethereum mainnet forks: ${caseNames}.`,
+    `Invariant checks passed: ${invariantTotals(oneDays)}.`
   ].filter(Boolean).join(" ");
 }
 
@@ -205,11 +260,52 @@ function fuzzClaim(master) {
   ].join(" ");
 }
 
-function renderReport(master, oneDay, files) {
+function renderOneDayDetail(oneDay, reportFile) {
+  const oneDayCase = oneDay?.case || {};
+  return `### ${oneDayCase.name || "One-day replay"}
+
+Source report: \`${relativePath(reportFile)}\`
+
+| Metric | Value |
+| --- | --- |
+| Fork block | ${oneDayCase.forkBlockNumber || "-"} |
+| RPC env | ${oneDayCase.rpcUrlEnv || "-"} |
+| Invariants passed | ${invariantSummary(oneDay)} |
+
+#### Source Transactions
+
+${table(
+  ["Label", "Historical tx hash", "From", "To", "Created contract"],
+  sourceTxRows(oneDay)
+)}
+
+#### Replayed Transactions
+
+${table(
+  ["Index", "Fork tx hash", "To", "Created contract", "Gas used"],
+  txRows(oneDay)
+)}
+
+#### Balance Deltas
+
+${table(
+  ["Tracked balance", "Before", "After", "Delta"],
+  balanceRows(oneDay)
+)}
+
+#### Invariant Checks
+
+${table(
+  ["Status", "Invariant", "Observed", "Expected"],
+  invariantRows(oneDay)
+)}`;
+}
+
+function renderReport(master, oneDays, files) {
   const masterTotals = master?.totals || {};
   const masterConfig = master?.config || {};
-  const oneDayCase = oneDay?.case || {};
   const generatedAt = new Date().toISOString();
+  const oneDayCaseNames = oneDays.map((oneDay) => oneDay.case?.name).filter(Boolean).join(", ") || "-";
 
   return `# DeFi Sequence Fuzzer Evidence Report
 
@@ -218,8 +314,8 @@ Generated at: ${generatedAt}
 ## Executive Summary
 
 - ${fuzzClaim(master)}
-- ${oneDayClaim(oneDay)}
-- The project demonstrates three practical capabilities: invariant-guided sequence fuzzing, reproducible minimized corpus findings, and historical mainnet fork replay for a real 1-day case.
+- ${oneDayClaim(oneDays)}
+- The project demonstrates three practical capabilities: invariant-guided sequence fuzzing, reproducible minimized corpus findings, and historical mainnet fork replay for real 1-day cases.
 
 ## Effectiveness Claims
 
@@ -229,7 +325,7 @@ Generated at: ${generatedAt}
 | Reduces findings into replayable sequences | Top findings include minimized sequences of ${(master?.ranking?.topFindings || []).map((f) => f.minimizedLength).join(", ") || "-"} step(s) | Corpus/reproducer workflow |
 | Reuses known findings for fast regression | Corpus source is recorded per finding | Local fuzz loop |
 | Collects real EVM coverage when enabled | Trace coverage fields record tx count, unique pc/op pairs, opcodes, and coverage hash | Hardhat debug_traceTransaction |
-| Replays a real 1-day exploit on historical state | ${oneDayCase.name || "-"} at fork block ${oneDayCase.forkBlockNumber || "-"} | Requires archive RPC |
+| Replays real 1-day exploits on historical state | ${oneDayCaseNames} | Requires archive RPC |
 
 ## Master/Worker Fuzzing Result
 
@@ -264,44 +360,14 @@ ${table(
   jobRows(master)
 )}
 
-## Real 1-day Replay Result
-
-Source report: \`${relativePath(files.oneDayReport)}\`
-
-| Metric | Value |
-| --- | --- |
-| Case | ${oneDayCase.name || "-"} |
-| Fork block | ${oneDayCase.forkBlockNumber || "-"} |
-| RPC env | ${oneDayCase.rpcUrlEnv || "-"} |
-| Invariants passed | ${invariantSummary(oneDay)} |
-
-### Source Transactions
+## Real 1-day Replay Results
 
 ${table(
-  ["Label", "Historical tx hash", "From", "To"],
-  sourceTxRows(oneDay)
+  ["Case", "Fork block", "Historical tx", "Invariants", "Key balance delta", "Report"],
+  oneDaySummaryRows(oneDays, files)
 )}
 
-### Replayed Transactions
-
-${table(
-  ["Index", "Fork tx hash", "Gas used"],
-  txRows(oneDay)
-)}
-
-### Balance Deltas
-
-${table(
-  ["Tracked balance", "Before", "After", "Delta"],
-  balanceRows(oneDay)
-)}
-
-### Invariant Checks
-
-${table(
-  ["Status", "Invariant", "Observed", "Expected"],
-  invariantRows(oneDay)
-)}
+${oneDays.map((oneDay, index) => renderOneDayDetail(oneDay, files.oneDayReports[index])).join("\n\n")}
 
 ## What This Proves
 
@@ -326,6 +392,18 @@ MAINNET_RPC_URL=https://eth.drpc.org \\
 CASE=one-day-cases/euler-dai-2023.json \\
 npm run one-day
 
+MAINNET_RPC_URL=https://eth.drpc.org \\
+CASE=one-day-cases/cream-2021.json \\
+npm run one-day
+
+MAINNET_RPC_URL=https://eth.drpc.org \\
+CASE=one-day-cases/beanstalk-2022.json \\
+npm run one-day
+
+MAINNET_RPC_URL=https://eth.drpc.org \\
+CASE=one-day-cases/harvest-2020.json \\
+npm run one-day
+
 npm run evidence
 \`\`\`
 `;
@@ -334,16 +412,16 @@ npm run evidence
 function main() {
   const files = parseArgs(process.argv.slice(2));
   const master = readJsonIfExists(files.masterReport);
-  const oneDay = readJsonIfExists(files.oneDayReport);
+  const oneDays = files.oneDayReports.map((report) => readJsonIfExists(report)).filter(Boolean);
   if (!master) {
     throw new Error(`master report not found: ${relativePath(files.masterReport)}`);
   }
-  if (!oneDay) {
-    throw new Error(`one-day report not found: ${relativePath(files.oneDayReport)}`);
+  if (oneDays.length === 0) {
+    throw new Error("one-day reports not found");
   }
 
   fs.mkdirSync(path.dirname(files.output), { recursive: true });
-  fs.writeFileSync(files.output, renderReport(master, oneDay, files));
+  fs.writeFileSync(files.output, renderReport(master, oneDays, files));
   console.log(`Evidence report written: ${relativePath(files.output)}`);
 }
 

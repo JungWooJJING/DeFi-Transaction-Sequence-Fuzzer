@@ -1,0 +1,97 @@
+{
+  "name": "Harvest Finance one-day replay (Oct 2020)",
+  "description": "Replays one Harvest Finance flash-loan price-manipulation transaction on an Ethereum mainnet fork before block 11129514. Invariants are exploit signatures calibrated from the observed replay.",
+  "network": {
+    "rpcUrlEnv": "MAINNET_RPC_URL",
+    "forkBlockNumber": 11129513
+  },
+  "actors": {
+    "attacker": "0xf224ab004461540778a914ea397c589b677e27bb",
+    "exploitContract": "0xc6028a9fa486f52efd2b95b949ac630d287ce0af",
+    "decoy": "0x00000000000000000000000000000000DeaDBeef"
+  },
+  "tokens": {
+    "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "usdt": "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+  },
+  "funding": [
+    { "address": "$attacker", "eth": "20" },
+    { "address": "$decoy", "eth": "10" }
+  ],
+  "trackedBalances": [
+    {
+      "id": "exploitContractUsdc",
+      "label": "exploit contract USDC",
+      "token": "$usdc",
+      "holder": "$exploitContract"
+    },
+    {
+      "id": "exploitContractUsdt",
+      "label": "exploit contract USDT",
+      "token": "$usdt",
+      "holder": "$exploitContract"
+    }
+  ],
+  "transactions": [
+    {
+      "label": "Harvest USDC/USDT vault exploit tx",
+      "txHash": "0x9d093325272701d63fdafb0af2d89c7e23eaf18be1a51c580d9bce89987a2dc1",
+      "gasPrice": "1250000000000"
+    }
+  ],
+  "invariants": [
+    {
+      "label": "exploit contract receives at least 400k USDT",
+      "type": "balanceDeltaGte",
+      "balance": "exploitContractUsdt",
+      "min": "400000000000"
+    }
+  ],
+  "fuzz": {
+    "enabled": false,
+    "objective": "exploitContractUsdt",
+    "keyInvariants": ["exploit contract receives at least 400k USDT"],
+    "minimize": true,
+    "mutations": [
+      { "operator": "setField", "txIndex": 0, "field": "from", "values": ["$decoy"] }
+    ]
+  },
+  "discovery": {
+    "description": "Semi-blind targeted discovery: fuzz candidate no-arg calls to the known exploit contract on the historical fork. The historical tx hash is not used.",
+    "seed": 20201026,
+    "rounds": 8,
+    "maxSteps": 1,
+    "objective": "exploitContractUsdt",
+    "gasLimit": 10299171,
+    "candidateSteps": [
+      {
+        "label": "candidate selector 0x00000000",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x00000000",
+        "gasPrice": "1250000000000"
+      },
+      {
+        "label": "candidate selector 0xa9059cbb",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0xa9059cbb",
+        "gasPrice": "1250000000000"
+      },
+      {
+        "label": "candidate selector 0x095ea7b3",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x095ea7b3",
+        "gasPrice": "1250000000000"
+      },
+      {
+        "label": "candidate selector 0x60e11a36",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x60e11a36",
+        "gasPrice": "1250000000000"
+      }
+    ]
+  }
+}

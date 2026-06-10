@@ -271,7 +271,7 @@ PORT=8766 npm run dashboard
 ## Evidence Report
 
 For project evaluation or presentation, aggregate the latest master/worker fuzz
-report and latest real one-day replay report into a single Markdown evidence
+report and all latest real one-day replay reports into a single Markdown evidence
 artifact.
 
 ```bash
@@ -289,6 +289,9 @@ Recommended evidence refresh:
 ```bash
 TRACE_COVERAGE=1 USE_CORPUS=1 TOP_FINDINGS=5 TARGET=all WORKERS=2 RUNS=1 npm run fuzz:master
 MAINNET_RPC_URL=https://eth.drpc.org CASE=one-day-cases/euler-dai-2023.json npm run one-day
+MAINNET_RPC_URL=https://eth.drpc.org CASE=one-day-cases/cream-2021.json npm run one-day
+MAINNET_RPC_URL=https://eth.drpc.org CASE=one-day-cases/beanstalk-2022.json npm run one-day
+MAINNET_RPC_URL=https://eth.drpc.org CASE=one-day-cases/harvest-2020.json npm run one-day
 npm run evidence
 ```
 
@@ -396,24 +399,19 @@ state at the historical block:
 
 | case | fork block | reproduced | observed signature |
 | --- | --- | --- | --- |
+| `beanstalk-2022.json` | 14602789 | ✅ PASS | attacker `+24,829 ETH` via setup tx + contract creation tx |
 | `euler-dai-2023.json` | 16817995 | ✅ PASS | exploit contract `+8,877,507 DAI`; Aave premium `+27,000 DAI` |
 | `cream-2021.json` | 13499797 | ✅ PASS | exploit contract `+1,690,399 USDC`; attacker `+2,758 ETH` |
+| `harvest-2020.json` | 11129513 | ✅ PASS | exploit contract `+1,023,360 USDT`; `+60,319 USDC` |
 
-Cases that hit honest, documented limits (not forced):
-
-| case | blocker |
-| --- | --- |
-| Beanstalk 2022 | exploit is a **contract-creation tx** (`to == null`); the runner replays calls, not deployments |
-| bZx #1 2020 (block 9,484,688) | free RPC tier times out serving archive state that old; needs a paid/local archive node |
-| Harvest 2020 | pre-London block (needs an earlier `hardfork`) **and** the attack is a ~17-tx loop, so no single tx captures the full drain |
-
-The actor-swap fuzz probe (`from = decoy`) on both reproduced cases returns
+The actor-swap fuzz probe (`from = decoy`) on reproduced cases returns
 `REVERTED`, confirming each exploit is bound to its original sender.
 
 Each transaction can be supplied as raw calldata (`to`, `from`, `value`, `data`),
 as an ABI call (`abi`, `function`, `args`), or as a known historical transaction
 hash (`txHash`) that the runner fetches from the archive RPC and resends on the
-fork.
+fork. Contract-creation transactions (`to == null`) and legacy pre-London
+transactions are supported.
 
 ### Observables and invariants
 
@@ -472,6 +470,52 @@ Optional case fields:
   overrides for local fork execution
 - `trackedBalances[].symbol` / `trackedBalances[].decimals` and
   `trackedValues[].symbol` / `decimals`: display overrides
+
+### Semi-blind targeted discovery
+
+For a bounded "not just replay" experiment, a case can define
+`discovery.candidateSteps[]`. The discovery runner does **not** use the
+historical transaction hash. Instead, it fuzzes the configured candidate action
+grammar on the historical fork and checks whether any candidate reproduces the
+exploit signature.
+
+```bash
+MAINNET_RPC_URL=https://your-archive-rpc \
+CASE=one-day-cases/euler-dai-2023.json \
+npm run one-day:discover
+```
+
+Euler, Cream, and Harvest demonstrate this mode with candidate calls to the
+known exploit contract. In a successful run, the runner tries multiple
+candidate calls, rejects reverted/no-match candidates, and finds the call that
+reproduces the exploit invariant. The result is saved to
+`reports/one-day-discovery-<case-name>-latest.json`.
+
+Beanstalk is intentionally not a selector-level discovery case: its exploit is a
+two-step setup plus contract-creation bytecode flow. It is still replayed as a
+real 1-day case, but treating the full creation bytecode as a "candidate" would
+mostly collapse back into calldata replay rather than meaningful selector/action
+discovery.
+
+This is **semi-blind**, not full mainnet-wide exploit discovery: the protocol,
+fork block, target contract, action grammar, and invariant are supplied; the
+historical exploit transaction hash is not.
+
+For demo pacing, expand the candidate space with random decoy selectors and keep
+running after the first match:
+
+```bash
+ROUNDS=420 \
+DISCOVERY_DECOYS=400 \
+STOP_ON_FIND=0 \
+DISCOVERY_DELAY_MS=150 \
+MAINNET_RPC_URL=https://your-archive-rpc \
+CASE=one-day-cases/euler-dai-2023.json \
+npm run one-day:discover
+```
+
+This still executes real candidate calls on the fork. The delay is only a
+presentation pacing knob; omit `DISCOVERY_DELAY_MS` for raw speed.
 
 This mode requires an archive RPC endpoint and the historical block immediately
 before the known exploit. It replays and mutates known exploit sequences; it

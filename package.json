@@ -13,7 +13,8 @@
     "report": "node scripts/report.js",
     "dashboard": "node scripts/dashboard.js",
     "evidence": "node scripts/project-evidence.js",
-    "one-day": "hardhat run scripts/one-day-replay.js"
+    "one-day": "hardhat run scripts/one-day-replay.js",
+    "one-day:discover": "hardhat run scripts/one-day-discovery-fuzz.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "6.1.0",

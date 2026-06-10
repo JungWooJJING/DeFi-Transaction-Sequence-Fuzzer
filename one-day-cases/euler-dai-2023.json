@@ -79,5 +79,51 @@
         "values": ["$decoy"]
       }
     ]
+  },
+  "discovery": {
+    "description": "Semi-blind targeted discovery: fuzz candidate no-arg calls to the known exploit contract on the historical fork. The historical tx hash is not used.",
+    "seed": 20230313,
+    "rounds": 8,
+    "maxSteps": 1,
+    "objective": "exploitContractDai",
+    "gasLimit": 10000000,
+    "candidateSteps": [
+      {
+        "label": "candidate selector 0x00000000",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0x00000000"
+      },
+      {
+        "label": "candidate selector 0x095ea7b3",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0x095ea7b3"
+      },
+      {
+        "label": "candidate selector 0xa9059cbb",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0xa9059cbb"
+      },
+      {
+        "label": "candidate selector 0x863df8af",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0x863df8af"
+      },
+      {
+        "label": "candidate selector 0x2e1a7d4d",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0x2e1a7d4d"
+      },
+      {
+        "label": "candidate selector 0x3ccfd60b",
+        "from": "$exploiter",
+        "to": "$exploitContract",
+        "data": "0x3ccfd60b"
+      }
+    ]
   }
 }

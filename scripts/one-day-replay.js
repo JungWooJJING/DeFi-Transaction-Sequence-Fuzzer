@@ -152,7 +152,6 @@ async function materializeStep(step, caseData) {
   if (!step.txHash) return step;
   const tx = await sourceRpcProvider(caseData).getTransaction(step.txHash);
   if (!tx) throw new Error(`Could not fetch source transaction: ${step.txHash}`);
-  if (!tx.to) throw new Error(`Contract-creation source transactions are not supported: ${step.txHash}`);
   // Pre-London blocks (before block 12965000) reject EIP-1559 fields; carry the
   // source tx's legacy gasPrice forward so historical replays just work.
   const isLegacy = tx.type === 0 || (tx.gasPrice != null && tx.maxFeePerGas == null);
@@ -163,23 +162,27 @@ async function materializeStep(step, caseData) {
     value: step.value || tx.value.toString(),
     data: step.data || tx.data,
     gasLimit: step.gasLimit || tx.gasLimit.toString(),
-    gasPrice: step.gasPrice || (isLegacy && tx.gasPrice != null ? tx.gasPrice.toString() : undefined)
+    gasPrice: step.gasPrice || (isLegacy && tx.gasPrice != null ? tx.gasPrice.toString() : undefined),
+    maxFeePerGas: step.maxFeePerGas || (!isLegacy && tx.maxFeePerGas != null ? tx.maxFeePerGas.toString() : undefined),
+    maxPriorityFeePerGas:
+      step.maxPriorityFeePerGas || (!isLegacy && tx.maxPriorityFeePerGas != null ? tx.maxPriorityFeePerGas.toString() : undefined)
   };
 }
 
 async function sendStep(step, caseData, index) {
   const materialized = await materializeStep(step, caseData);
   const from = resolveAddress(materialized.from, caseData);
-  const to = resolveAddress(materialized.to, caseData);
+  const to = materialized.to ? resolveAddress(materialized.to, caseData) : null;
   const signer = await ethers.getImpersonatedSigner(from);
   const value = parseRawAmount(resolveValue(materialized.value || "0", caseData), `transactions[${index}].value`);
   const data = encodeStepData(materialized, caseData);
 
-  const request = { to, value, data };
+  const request = to ? { to, value, data } : { value, data };
   if (materialized.gasLimit) {
     request.gasLimit = Number(materialized.gasLimit);
   }
   if (materialized.gasPrice) {
+    request.type = 0;
     request.gasPrice = parseRawAmount(resolveValue(materialized.gasPrice, caseData), `transactions[${index}].gasPrice`);
   } else {
     request.maxFeePerGas = parseRawAmount(
@@ -198,7 +201,8 @@ async function sendStep(step, caseData, index) {
     label: materialized.label || `tx ${index + 1}`,
     sourceTxHash: materialized.txHash || null,
     from,
-    to,
+    to: to || null,
+    createdContract: receipt.contractAddress || null,
     value: value.toString(),
     hash: tx.hash,
     gasUsed: receipt.gasUsed
@@ -213,8 +217,28 @@ async function readTrackedBalance(spec, caseData) {
     return ethers.provider.getBalance(holder);
   }
   const token = resolveAddress(spec.token, caseData);
-  const contract = new ethers.Contract(token, ERC20_ABI, ethers.provider);
-  return contract.balanceOf(holder);
+  return callErc20(token, "balanceOf", [holder], caseData);
+}
+
+function usesLegacyFeeMarket(caseData) {
+  const forkBlock = Number(caseData?.network?.forkBlockNumber || 0);
+  return forkBlock > 0 && forkBlock < 12965000;
+}
+
+async function rawEthCall(to, data, caseData) {
+  const request = { to, data };
+  if (usesLegacyFeeMarket(caseData)) {
+    request.type = "0x0";
+    request.gasPrice = "0x0";
+  }
+  return network.provider.send("eth_call", [request, "latest"]);
+}
+
+async function callErc20(token, fn, args = [], caseData) {
+  const iface = new ethers.Interface(ERC20_ABI);
+  const data = iface.encodeFunctionData(fn, args);
+  const raw = await rawEthCall(token, data, caseData);
+  return iface.decodeFunctionResult(fn, raw)[0];
 }
 
 // Read a single uint from a protocol view function (totalAssets, totalSupply,
@@ -222,13 +246,12 @@ async function readTrackedBalance(spec, caseData) {
 // accounting invariants beyond plain token balances.
 async function readTrackedValue(spec, caseData) {
   const target = resolveAddress(spec.target, caseData);
-  const contract = new ethers.Contract(target, spec.abi, ethers.provider);
+  const iface = new ethers.Interface(spec.abi);
   const args = resolveValue(spec.args || [], caseData);
-  const raw = await contract[spec.function](...args);
-  if (Array.isArray(raw) || (raw && typeof raw === "object" && spec.outputIndex !== undefined)) {
-    return BigInt(raw[Number(spec.outputIndex || 0)]);
-  }
-  return BigInt(raw);
+  const data = iface.encodeFunctionData(spec.function, args);
+  const raw = await rawEthCall(target, data, caseData);
+  const decoded = iface.decodeFunctionResult(spec.function, raw);
+  return BigInt(decoded[Number(spec.outputIndex || 0)]);
 }
 
 function allObservableSpecs(caseData) {
@@ -259,12 +282,11 @@ async function readObservableMetadata(caseData) {
       continue;
     }
     const token = resolveAddress(spec.token, caseData);
-    const contract = new ethers.Contract(token, ERC20_ABI, ethers.provider);
     const [symbol, decimals] = await Promise.all([
-      spec.symbol ? Promise.resolve(spec.symbol) : contract.symbol().catch(() => "TOKEN"),
-      spec.decimals !== undefined ? Promise.resolve(spec.decimals) : contract.decimals().catch(() => 18)
+      spec.symbol ? Promise.resolve(spec.symbol) : callErc20(token, "symbol", [], caseData).catch(() => "TOKEN"),
+      spec.decimals !== undefined ? Promise.resolve(spec.decimals) : callErc20(token, "decimals", [], caseData).catch(() => 18)
     ]);
-    result[spec.id] = { token, symbol, decimals: Number(decimals), label: spec.label || spec.id };
+    result[spec.id] = { token, symbol: String(symbol), decimals: Number(decimals), label: spec.label || spec.id };
   }
   return result;
 }
@@ -534,6 +556,7 @@ function buildInvariantReport(checks, metadata) {
   return checks.map((check) => ({
     label: check.label,
     type: check.type,
+    observableId: check.observableId || null,
     ok: check.ok,
     observed: formatObserved(check, metadata),
     observedRaw: check.observedRaw.toString(),
@@ -558,10 +581,24 @@ function writeReplayReport(casePath, caseData, replay, metadata) {
       forkBlockNumber: caseData.network.forkBlockNumber,
       rpcUrlEnv: caseData.network.rpcUrlEnv || "MAINNET_RPC_URL"
     },
-    sourceTransactions: replay.receipts.map((r) => ({ label: r.label, txHash: r.sourceTxHash, to: r.to, from: r.from })),
+    sourceTransactions: replay.receipts.map((r) => ({
+      label: r.label,
+      txHash: r.sourceTxHash,
+      to: r.to,
+      from: r.from,
+      createdContract: r.createdContract
+    })),
     balances: buildBalanceReport(caseData, replay.before, replay.after, metadata),
     invariants: buildInvariantReport(replay.checks, metadata),
-    transactions: replay.receipts.map((r, i) => ({ index: i + 1, hash: r.hash, from: r.from, to: r.to, value: r.value, gasUsed: r.gasUsed.toString() })),
+    transactions: replay.receipts.map((r, i) => ({
+      index: i + 1,
+      hash: r.hash,
+      from: r.from,
+      to: r.to,
+      createdContract: r.createdContract,
+      value: r.value,
+      gasUsed: r.gasUsed.toString()
+    })),
     rawBalances: { before: rawStringMap(replay.before), after: rawStringMap(replay.after) }
   };
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
@@ -610,6 +647,9 @@ function isArchiveStateError(message) {
 main().catch((err) => {
   const message = err.message || String(err);
   console.error(message);
+  if (process.env.DEBUG_STACK === "1" && err.stack) {
+    console.error(err.stack);
+  }
   if (isArchiveStateError(message)) {
     console.error("Archive RPC required: this replay needs Ethereum state from the configured historical fork block.");
   }

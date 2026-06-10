@@ -15,8 +15,8 @@
     "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
   },
   "funding": [
-    { "address": "$attacker", "eth": "10" },
-    { "address": "$decoy", "eth": "10" }
+    { "address": "$attacker", "eth": "20" },
+    { "address": "$decoy", "eth": "20" }
   ],
   "trackedBalances": [
     {
@@ -60,6 +60,40 @@
     "note": "Single opaque attacker-contract tx, so only step-level mutation applies. The actor-swap probe replays from a different EOA to test whether the drain is bound to the original sender.",
     "mutations": [
       { "operator": "setField", "txIndex": 0, "field": "from", "values": ["$decoy"] }
+    ]
+  },
+  "discovery": {
+    "description": "Semi-blind targeted discovery: fuzz candidate calls to the known exploit contract on the historical fork. The historical tx hash is not used.",
+    "seed": 20211027,
+    "rounds": 8,
+    "maxSteps": 1,
+    "objective": "exploitUsdc",
+    "gasLimit": 20000000,
+    "candidateSteps": [
+      {
+        "label": "candidate selector 0x00000000",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x00000000"
+      },
+      {
+        "label": "candidate selector 0xa9059cbb",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0xa9059cbb"
+      },
+      {
+        "label": "candidate selector 0x095ea7b3",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x095ea7b3"
+      },
+      {
+        "label": "candidate Cream exploit entrypoint",
+        "from": "$attacker",
+        "to": "$exploitContract",
+        "data": "0x67c354b50000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000004261617665206c75636b792c2069726f6e2062616e6b206c75636b792c20637265616d206e6f742e2079646576203a20696e63657374206261642c20646f6e7420646f000000000000000000000000000000000000000000000000000000000000"
+      }
     ]
   }
 }
